@@ -1,0 +1,204 @@
+name: Build YouTube Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: youtube-build-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - name: Install Android SDK
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Generate project from one script
+        shell: bash
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "Youtube"
+          include(":app")
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.9.2' apply false
+            id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+            id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21' apply false
+          }
+          EOF
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+          mkdir -p app/src/main/java/com/ghfjfgy/youtube
+          cat > app/build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application'
+            id 'org.jetbrains.kotlin.android'
+            id 'org.jetbrains.kotlin.plugin.compose'
+          }
+          android {
+            namespace 'com.ghfjfgy.youtube'
+            compileSdk 35
+            defaultConfig { applicationId 'com.ghfjfgy.youtube'; minSdk 24; targetSdk 35; versionCode 1; versionName '1.0' }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+            kotlinOptions { jvmTarget = '17' }
+          }
+          dependencies {
+            implementation platform('androidx.compose:compose-bom:2025.02.00')
+            implementation 'androidx.activity:activity-compose:1.10.1'
+            implementation 'androidx.compose.ui:ui'
+            implementation 'androidx.compose.ui:ui-tooling-preview'
+            implementation 'androidx.compose.material3:material3'
+            implementation 'androidx.compose.material:material-icons-extended'
+            implementation 'androidx.compose.foundation:foundation'
+            implementation 'io.coil-kt:coil-compose:2.7.0'
+            implementation 'androidx.core:core-ktx:1.15.0'
+            debugImplementation 'androidx.compose.ui:ui-tooling'
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="YouTube" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/ghfjfgy/youtube/MainActivity.kt <<'EOF'
+          package com.ghfjfgy.youtube
+          import android.content.ActivityNotFoundException
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.horizontalScroll
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.*
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import coil.compose.AsyncImage
+
+          private val RED = Color(0xFFFF0033)
+          private val BG = Color(0xFF0F0F0F)
+          private val TILE = Color(0xFF272727)
+          private val MUTED = Color(0xFFAAAAAA)
+          data class Video(val id:String, val title:String, val channel:String, val info:String, val duration:String, val category:String)
+          private val videos = listOf(
+            Video("aqz-KE-bpKQ","Big Buck Bunny — Official animation","Blender Studio","2.4M views • 2 years ago","9:56","Animation"),
+            Video("ysz5S6PUM-U","Creative ideas and technology","Tech Studio","430K views • 3 months ago","8:41","Technology"),
+            Video("ScMzIvxBSi4","Relaxing nature scenes","Nature World","850K views • 8 months ago","12:08","Music"),
+            Video("dQw4w9WgXcQ","Music video • Featured","Music Channel","1.1M views • 1 year ago","3:32","Music")
+          )
+          class MainActivity:ComponentActivity() {
+            override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
+              setContent { MaterialTheme(colorScheme=darkColorScheme(primary=RED,background=BG,surface=BG)) {
+                Home { id ->
+                  val uri=Uri.parse("https://www.youtube.com/watch?v="+id)
+                  try { startActivity(Intent(Intent.ACTION_VIEW,uri).setPackage("com.google.android.youtube")) }
+                  catch (_:ActivityNotFoundException) { startActivity(Intent(Intent.ACTION_VIEW,uri)) }
+                }
+              } }
+            }
+          }
+          @Composable private fun Home(play:(String)->Unit) {
+            var search by remember { mutableStateOf("") }
+            var category by remember { mutableStateOf("All") }
+            var tab by remember { mutableStateOf("Home") }
+            val cats=listOf("All","Music","Gaming","Technology","Animation","Live")
+            Scaffold(containerColor=BG,topBar={
+              Column(Modifier.background(BG)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                  Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.size(31.dp,22.dp).clip(RoundedCornerShape(6.dp)).background(RED),contentAlignment=Alignment.Center) { Icon(Icons.Default.PlayArrow,null,tint=Color.White) }
+                    Spacer(Modifier.width(7.dp)); Text("YouTube",fontSize=22.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
+                  }
+                  Icon(Icons.Default.Cast,"Cast",tint=Color.White,modifier=Modifier.padding(horizontal=8.dp))
+                  Icon(Icons.Default.NotificationsNone,"Notifications",tint=Color.White,modifier=Modifier.padding(horizontal=8.dp))
+                  Icon(Icons.Default.Search,"Search",tint=Color.White,modifier=Modifier.clickable { tab="Search" })
+                }
+                if(tab=="Search") OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp),singleLine=true,placeholder={Text("Search videos")})
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start=12.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                  cats.forEach { c -> Surface(color=if(c==category) Color.White else TILE,shape=RoundedCornerShape(8.dp),modifier=Modifier.clickable { category=c }) {
+                    Text(c,color=if(c==category) Color.Black else Color.White,modifier=Modifier.padding(horizontal=13.dp,vertical=8.dp),fontSize=14.sp)
+                  } }
+                }
+              }
+            },bottomBar={
+              NavigationBar(containerColor=BG) {
+                listOf("Home","Shorts","Subscriptions","You").forEach { label ->
+                  val ic=when(label) { "Home"->Icons.Default.Home; "Shorts"->Icons.Default.PlayArrow; "Subscriptions"->Icons.Default.Subscriptions; else->Icons.Default.AccountCircle }
+                  NavigationBarItem(selected=tab==label,onClick={tab=label},icon={Icon(ic,label)},label={Text(label,fontSize=10.sp)},
+                    colors=NavigationBarItemDefaults.colors(selectedIconColor=Color.White,selectedTextColor=Color.White,unselectedIconColor=Color.White,unselectedTextColor=Color.White,indicatorColor=TILE))
+                }
+              }
+            }) { pad ->
+              val shown=videos.filter { (category=="All"||it.category==category)&&(search.isBlank()||it.title.contains(search,true)||it.channel.contains(search,true)) }
+              LazyColumn(Modifier.fillMaxSize().padding(pad),contentPadding=PaddingValues(bottom=10.dp)) {
+                if(tab=="Shorts"||tab=="Subscriptions"||tab=="You") item { Text(tab,color=Color.White,fontSize=24.sp,modifier=Modifier.padding(18.dp)); Text("This section is planned for the next version.",color=MUTED,modifier=Modifier.padding(horizontal=18.dp)) }
+                else items(shown,key={it.id}) { v ->
+                  Column(Modifier.fillMaxWidth().clickable { play(v.id) }.padding(bottom=14.dp)) {
+                    Box(Modifier.fillMaxWidth().height(210.dp).background(TILE),contentAlignment=Alignment.Center) {
+                      AsyncImage("https://img.youtube.com/vi/"+v.id+"/hqdefault.jpg",v.title,Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                      Surface(color=Color.Black.copy(alpha=.82f),shape=RoundedCornerShape(4.dp),modifier=Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text(v.duration,color=Color.White,fontSize=12.sp,modifier=Modifier.padding(horizontal=5.dp,vertical=2.dp)) }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.Top) {
+                      Icon(Icons.Default.AccountCircle,null,tint=MUTED,modifier=Modifier.size(38.dp))
+                      Spacer(Modifier.width(10.dp))
+                      Column(Modifier.weight(1f)) {
+                        Text(v.title,color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=15.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(4.dp)); Text(v.channel+" • "+v.info,color=MUTED,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                      }
+                      Icon(Icons.Default.MoreVert,"More",tint=Color.White)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          EOF
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Youtube-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
