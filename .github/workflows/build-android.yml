@@ -123,7 +123,24 @@ jobs:
             Video("dQw4w9WgXcQ","Music video • Featured","Music Channel","1.1M views • 1 year ago","3:32","Music")
           )
           class MainActivity:ComponentActivity() {
+            private fun requestSmooth120Hz() {
+              // Request the display's high-refresh mode; Android/Samsung may override it
+              // according to system refresh-rate settings, thermal state, and battery policy.
+              val modes = windowManager.defaultDisplay.supportedModes
+              val highMode = modes.filter { it.refreshRate >= 119f }.maxByOrNull { it.refreshRate }
+              if (highMode != null) {
+                val params = window.attributes
+                params.preferredDisplayModeId = highMode.modeId
+                params.preferredRefreshRate = 120f
+                window.attributes = params
+              } else {
+                val params = window.attributes
+                params.preferredRefreshRate = 120f
+                window.attributes = params
+              }
+            }
             override fun onCreate(savedInstanceState:Bundle?) { super.onCreate(savedInstanceState)
+              requestSmooth120Hz()
               setContent { MaterialTheme(colorScheme=darkColorScheme(primary=RED,background=BG,surface=BG)) {
                 Home { id ->
                   val uri=Uri.parse("https://www.youtube.com/watch?v="+id)
